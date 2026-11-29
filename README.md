@@ -107,5 +107,5 @@ Les tests couvrent les trois exemples du sujet, des allers-retours avec des clé
 
 ## Auteurs
 
-- *Nom Prénom 1*
-- *Nom Prénom 2*
+- Aibeche Nedjm
+- Laib Mohamed
