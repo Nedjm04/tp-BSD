@@ -9,18 +9,26 @@ import unicodedata
 ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 
+def majuscules(texte: str) -> str:
+    """Met en majuscules et retire les accents, en gardant tout le reste.
+
+    Espaces, chiffres et ponctuation sont conservés tels quels :
+    "Clé à l'école" -> "CLE A L'ECOLE" (convention du TP 2).
+    """
+    texte = (texte.replace("œ", "oe").replace("Œ", "OE")
+                  .replace("æ", "ae").replace("Æ", "AE"))
+    decompose = unicodedata.normalize("NFD", texte)
+    return "".join(c for c in decompose if unicodedata.category(c) != "Mn").upper()
+
+
 def normaliser(texte: str) -> str:
-    """Met un texte au format du TP : majuscules A-Z uniquement.
+    """Met un texte au format du TP 1 : majuscules A-Z uniquement.
 
     - les accents sont retirés (é -> E, ç -> C, ...)
     - les ligatures sont développées (œ -> OE, æ -> AE)
     - tout ce qui n'est pas une lettre (espaces, chiffres, ponctuation) est supprimé
     """
-    texte = (texte.replace("œ", "oe").replace("Œ", "OE")
-                  .replace("æ", "ae").replace("Æ", "AE"))
-    decompose = unicodedata.normalize("NFD", texte)
-    sans_accents = "".join(c for c in decompose if unicodedata.category(c) != "Mn")
-    return "".join(c for c in sans_accents.upper() if c in ALPHABET)
+    return "".join(c for c in majuscules(texte) if c in ALPHABET)
 
 
 def indice(lettre: str) -> int:

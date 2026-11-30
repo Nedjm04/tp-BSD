@@ -3,9 +3,10 @@
 import itertools
 import random
 import unittest
+from pathlib import Path
 
-from cryptobox import cesar, couches, normaliser, substitution, transposition
-from cryptobox.utils import ALPHABET
+from cryptobox import cesar, couches, normaliser, substitution, transposition, vigenere
+from cryptobox.utils import ALPHABET, majuscules
 
 CLE_SUB = "QWERTYUIOPASDFGHJKLZXCVBNM"
 MESSAGE_FR = normaliser(
@@ -87,10 +88,73 @@ class TestCouches(unittest.TestCase):
                     self.assertEqual(meilleur_k, k)
                     self.assertIn("BSD{ABCDEFGH}", couches.chercher_flag(texte))
 
+    def test_challenge_binome_39(self):
+        """Message court (10 lettres) : c'est le bourrage qui désigne la bonne clé."""
+        ordre = "substitution,transposition,cesar"
+        cle = "RXFKPLANTSUVDBZEGQWCYOIMHJ"
+        k, texte, _ = couches.resoudre("VLRNDLFFJN", ordre, cle, "CHIEN")[0]
+        self.assertEqual(k, 16)
+        self.assertEqual(texte[:8], "CHENILLE")
+        self.assertEqual(couches.chiffrer_couches("CHENILLE", ordre, 16, cle, "CHIEN"), "VLRNDLFFJN")
+
     def test_lecture_ordre(self):
         attendu = ["cesar", "substitution", "transposition"]
         for ecriture in ["cesar,substitution,transposition", "CST", "C S T", "césar > sub > trans"]:
             self.assertEqual(couches.lire_ordre(ecriture), attendu)
+
+
+SUJET_TP2 = Path(__file__).resolve().parent.parent / "sujets" / "tp2-groupe39"
+
+
+class TestVigenere(unittest.TestCase):
+    def test_exemples_sujet(self):
+        self.assertEqual(vigenere.chiffrer("ATTAQUE A L'AUBE", "CLE"), "CEXCBYG L P'CFFG")
+        self.assertEqual(vigenere.chiffrer("LA CLE, 14H", "TP"), "EP VAX, 14W")
+        self.assertEqual(vigenere.dechiffrer("CEXCBYG L P'CFFG", "CLE"), "ATTAQUE A L'AUBE")
+        self.assertEqual(vigenere.dechiffrer("EP VAX, 14W", "TP"), "LA CLE, 14H")
+
+    def test_conventions(self):
+        # majuscules + accents retirés, le reste recopié tel quel
+        self.assertEqual(vigenere.chiffrer("Clé à l'école", "A"), "CLE A L'ECOLE")
+        # la clé n'avance pas sur les espaces, chiffres et ponctuation
+        self.assertEqual(vigenere.chiffrer("A A", "AB"), "A B")
+        self.assertEqual(vigenere.chiffrer("A, 1-A", "AB"), "A, 1-B")
+
+    def test_aller_retour(self):
+        rng = random.Random(2)
+        texte = "Le TP n°2 : chiffrer, puis casser Vigenère !\nDeuxième ligne."
+        for _ in range(50):
+            cle = "".join(rng.choice(ALPHABET) for _ in range(rng.randint(1, 12)))
+            c = vigenere.chiffrer(texte, cle)
+            self.assertEqual(vigenere.dechiffrer(c, cle), majuscules(texte))
+
+    def test_colonnes(self):
+        # seules les lettres comptent : lettres 1, 4 / 2, 5 / 3, 6
+        self.assertEqual(vigenere.colonnes("AB CD, EF", 3), ["AD", "BE", "CF"])
+
+    def test_sujet_groupe_39(self):
+        flag = (SUJET_TP2 / "flag.txt").read_text(encoding="utf-8")
+        casseur = (SUJET_TP2 / "casseur.txt").read_text(encoding="utf-8")
+        bonus = (SUJET_TP2 / "bonus.txt").read_text(encoding="utf-8")
+        self.assertEqual(vigenere.dechiffrer(flag, "YQZTFP").strip(), "SHABHNPW")
+        for methode in ("frequence", "chi2"):
+            self.assertEqual(vigenere.trouver_cle(casseur, 6, methode), "ADHEUO")
+        choisi, _ = vigenere.trouver_longueur(bonus)
+        self.assertEqual((choisi["longueur"], choisi["cle"]), (5, "FJCYG"))
+
+    def test_casseur_sur_d_autres_cles(self):
+        """Le casseur doit marcher sur n'importe quel texte français assez long."""
+        clairs = [vigenere.dechiffrer((SUJET_TP2 / "casseur.txt").read_text(encoding="utf-8"), "ADHEUO"),
+                  vigenere.dechiffrer((SUJET_TP2 / "bonus.txt").read_text(encoding="utf-8"), "FJCYG")]
+        rng = random.Random(3)
+        for clair in clairs:
+            for L in range(2, 11):
+                cle = "".join(rng.choice(ALPHABET) for _ in range(L))
+                with self.subTest(cle=cle):
+                    c = vigenere.chiffrer(clair, cle)
+                    self.assertEqual(vigenere.trouver_cle(c, L), cle)
+                    choisi, _ = vigenere.trouver_longueur(c)
+                    self.assertEqual(choisi["cle"], cle)
 
 
 if __name__ == "__main__":

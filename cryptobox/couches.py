@@ -73,10 +73,20 @@ def resoudre(chiffre, ordre, cle_sub=None, mot_cle=None) -> list[tuple[int, str,
     inverse du chiffrement) et on note la lisibilité du résultat.
     Renvoie les 25 candidats (k, texte, score), du plus lisible au moins lisible.
     """
+    ordre = lire_ordre(ordre)
     candidats = []
     for k in range(1, 26):
-        texte = dechiffrer_couches(chiffre, ordre, k, cle_sub, mot_cle)
-        candidats.append((k, texte, analyse.score(texte)))
+        texte = normaliser(chiffre)
+        bourrage = 0
+        for couche in reversed(ordre):
+            texte = _appliquer(couche, texte, k, cle_sub, mot_cle, chiffrer=False)
+            if couche == "transposition":
+                # Avec la bonne clé, le texte se termine ici par les X de bourrage.
+                bourrage = len(texte) - len(texte.rstrip(transposition.BOURRAGE))
+        # Sur un message court, les fréquences ne veulent rien dire :
+        # le bourrage retrouvé est alors l'indice le plus fiable.
+        bonus = 150 * min(bourrage, len(mot_cle or "") - 1) if bourrage else 0
+        candidats.append((k, texte, analyse.score(texte) - bonus))
     return sorted(candidats, key=lambda c: c[2])
 
 
