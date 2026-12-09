@@ -5,7 +5,10 @@ import random
 import unittest
 from pathlib import Path
 
-from cryptobox import cesar, couches, normaliser, substitution, transposition, vigenere
+import tempfile
+
+from cryptobox import (cesar, couches, empreintes, normaliser, rsa, substitution,
+                       transposition, vigenere)
 from cryptobox.utils import ALPHABET, majuscules
 
 CLE_SUB = "QWERTYUIOPASDFGHJKLZXCVBNM"
@@ -156,6 +159,72 @@ class TestVigenere(unittest.TestCase):
                     choisi, _ = vigenere.trouver_longueur(c)
                     self.assertEqual(choisi["cle"], cle)
 
+
+
+class TestRSA(unittest.TestCase):
+    def test_exemple_55(self):
+        cles = rsa.fabriquer_cles(5, 11, 3)
+        self.assertEqual((cles["n"], cles["phi"], cles["d"]), (55, 40, 27))
+        self.assertEqual(rsa.chiffrer(9, 3, 55), 14)
+        self.assertEqual(rsa.dechiffrer(14, 27, 55), 9)
+        self.assertEqual(rsa.chiffrer_mot("BSD", 3, 55), [1, 2, 27])
+        self.assertEqual(rsa.dechiffrer_mot([1, 2, 27], 27, 55), "BSD")
+
+    def test_exemple_3233(self):
+        cles = rsa.fabriquer_cles(61, 53, 17)
+        self.assertEqual((cles["n"], cles["d"]), (3233, 2753))
+        self.assertEqual(rsa.chiffrer(65, 17, 3233), 2790)
+        self.assertEqual(rsa.dechiffrer(2790, 2753, 3233), 65)
+
+    def test_puissance_mod_sans_pow(self):
+        for m, e, n in [(2, 10, 1000), (7, 0, 13), (123, 45, 677), (0, 5, 9)]:
+            self.assertEqual(rsa.puissance_mod(m, e, n), (m ** e) % n)
+
+    def test_e_invalide(self):
+        self.assertFalse(rsa.e_valide(4, 40))
+        with self.assertRaises(ValueError):
+            rsa.fabriquer_cles(5, 11, 5)
+
+    def test_n_trop_petit(self):
+        with self.assertRaises(ValueError):
+            rsa.chiffrer_mot("A", 1, 15)
+
+    def test_casser(self):
+        self.assertEqual(rsa.factoriser(3233), (53, 61))
+        cles = rsa.casser(3233, 17)
+        self.assertEqual(cles["d"], 2753)
+        chiffre = rsa.chiffrer_mot("CHIFFRER", 17, 3233)
+        self.assertEqual(rsa.dechiffrer_mot(chiffre, cles["d"], 3233), "CHIFFRER")
+
+    def test_aller_retour_alphabet(self):
+        for p, q, e in [(5, 11, 3), (61, 53, 17), (139, 181, 19)]:
+            cles = rsa.fabriquer_cles(p, q, e)
+            c = rsa.chiffrer_mot(ALPHABET, e, cles["n"])
+            self.assertEqual(rsa.dechiffrer_mot(c, cles["d"], cles["n"]), ALPHABET)
+
+
+class TestSHA256(unittest.TestCase):
+    def test_exemples_sujet(self):
+        self.assertEqual(empreintes.sha256_texte("abc"),
+                         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        self.assertEqual(empreintes.sha256_texte(""),
+                         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+        self.assertEqual(empreintes.sha256_texte("BSD"),
+                         "49d9777da612e1f4e9269fa9f93ea324a66f9dcc7722ad812de124ef3f266d93")
+
+    def test_fichiers(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            a, b, c = (Path(dossier) / x for x in ("a.txt", "b.txt", "c.txt"))
+            a.write_bytes(b"abc")
+            b.write_bytes(b"abc")
+            c.write_bytes(b"abd")
+            self.assertEqual(empreintes.sha256_fichier(a), empreintes.sha256_texte("abc"))
+            self.assertTrue(empreintes.comparer_fichiers(a, b)[0])
+            self.assertFalse(empreintes.comparer_fichiers(a, c)[0])
+
+    def test_mot_de_passe(self):
+        cible = empreintes.sha256_texte("CAB")
+        self.assertEqual(empreintes.retrouver_mot_de_passe(cible, 3)[0], "CAB")
 
 if __name__ == "__main__":
     unittest.main()

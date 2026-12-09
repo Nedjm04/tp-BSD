@@ -6,6 +6,12 @@ Sans argument, lance un menu interactif. Exemples en mode commande :
     python -m cryptobox cesar bruteforce ERQMRXU
     python -m cryptobox substitution chiffrer -k QWERTYUIOPASDFGHJKLZXCVBNM ATTAQUE
     python -m cryptobox transposition chiffrer -k PORTE RENDEZVOUSAMIDI
+    python -m cryptobox rsa cles -p 5 -q 11 -e 3
+    python -m cryptobox rsa dechiffrer -n 8639 -d 6959 -f sujets/tp3-groupe39/flag_rsa.txt
+    python -m cryptobox rsa casser -n 25159 -e 19 -f sujets/tp3-groupe39/casse_rsa.txt
+    python -m cryptobox sha256 texte abc
+    python -m cryptobox sha256 comparer a.txt b.txt
+    python -m cryptobox sha256 motdepasse <EMPREINTE>
     python -m cryptobox couches resoudre --ordre cesar,substitution,transposition \\
         --cle-sub QWERTYUIOPASDFGHJKLZXCVBNM --mot-cle PORTE <MESSAGE>
 """
@@ -13,7 +19,7 @@ Sans argument, lance un menu interactif. Exemples en mode commande :
 import argparse
 import sys
 
-from . import analyse, cesar, couches, substitution, transposition, vigenere
+from . import analyse, cesar, couches, empreintes, rsa, substitution, transposition, vigenere
 
 # --------------------------------------------------------------------------- #
 # Affichage
@@ -94,7 +100,7 @@ def _ajouter_texte(p):
 def construire_parser():
     parser = argparse.ArgumentParser(
         prog="cryptobox",
-        description="CryptoBox, brique 1 : César, substitution, transposition.")
+        description="CryptoBox : César, substitution, transposition, Vigenère, RSA jouet, SHA-256.")
     sous = parser.add_subparsers(dest="commande")
 
     # César
@@ -141,6 +147,26 @@ def construire_parser():
     p.add_argument("--complet", action="store_true", help="casser : afficher tout le texte déchiffré")
     _ajouter_texte(p)
 
+    # RSA jouet (TP 3, partie A)
+    p = sous.add_parser("rsa", help="RSA jouet codé à la main")
+    p.add_argument("action", choices=["cles", "chiffrer", "dechiffrer", "casser"])
+    p.add_argument("-p", type=int, help="cles / chiffrer : nombre premier p")
+    p.add_argument("-q", type=int, help="cles / chiffrer : nombre premier q")
+    p.add_argument("-e", type=int, help="exposant public e")
+    p.add_argument("-n", type=int, help="module n")
+    p.add_argument("-d", type=int, help="dechiffrer : exposant privé d")
+    p.add_argument("--nombres", action="store_true",
+                   help="chiffrer : le texte est une suite de nombres et non un mot")
+    _ajouter_texte(p)
+
+    # SHA-256 (TP 3, partie B)
+    p = sous.add_parser("sha256", help="empreintes SHA-256 (hashlib)")
+    p.add_argument("action", choices=["texte", "fichier", "comparer", "motdepasse"])
+    p.add_argument("valeurs", nargs="*",
+                   help="texte, chemin(s) de fichier(s) ou empreinte selon l'action")
+    p.add_argument("-L", "--longueur", type=int, default=4,
+                   help="motdepasse : nombre de lettres majuscules (4)")
+
     sous.add_parser("menu", help="menu interactif")
     return parser
 
@@ -148,6 +174,11 @@ def construire_parser():
 def executer(args):
     if args.commande in (None, "menu"):
         return menu()
+
+    if args.commande == "sha256":
+        return executer_sha256(args)
+    if args.commande == "rsa":
+        return executer_rsa(args, _texte(args) if (args.texte or args.fichier) else "")
 
     texte = _texte(args)
 
@@ -198,12 +229,99 @@ def executer(args):
     return 0
 
 
+def afficher_cles(cles):
+    print(f"p = {cles['p']}   q = {cles['q']}")
+    print(f"n = p × q = {cles['n']}")
+    print(f"φ = (p − 1) × (q − 1) = {cles['phi']}")
+    print(f"e = {cles['e']}   (valide : aucun diviseur commun avec φ)")
+    print(f"d = {cles['d']}   (e × d mod φ = {cles['e'] * cles['d'] % cles['phi']})")
+    print(f"Clé publique (n, e) = ({cles['n']}, {cles['e']})   "
+          f"Clé privée (n, d) = ({cles['n']}, {cles['d']})")
+
+
+def afficher_dechiffrement_rsa(nombres, d, n):
+    print(f"{'chiffré':>8}  {'clair':>5}  lettre")
+    for c in nombres:
+        m = rsa.dechiffrer(c, d, n)
+        print(f"{c:>8}  {m:>5}  {rsa.lettre(m) if m <= 25 else '?'}")
+    mot = rsa.dechiffrer_mot(nombres, d, n)
+    print(f"\nMot déchiffré : {mot}   (flag : BSD{{{mot}}})")
+
+
+def _cle_n_e(args):
+    if args.n is None and args.p and args.q:
+        args.n = args.p * args.q
+    if args.n is None or args.e is None:
+        raise SystemExit("Erreur : il faut -n et -e (ou -p, -q et -e).")
+
+
+def executer_rsa(args, texte):
+    if args.action == "cles":
+        if None in (args.p, args.q, args.e):
+            raise SystemExit("Erreur : il faut -p, -q et -e.")
+        afficher_cles(rsa.fabriquer_cles(args.p, args.q, args.e))
+    elif args.action == "chiffrer":
+        _cle_n_e(args)
+        if args.nombres:
+            print(" ".join(str(rsa.chiffrer(m, args.e, args.n)) for m in rsa.lire_nombres(texte)))
+        else:
+            print(" ".join(map(str, rsa.chiffrer_mot(texte, args.e, args.n))))
+    elif args.action == "dechiffrer":
+        if args.n is None or args.d is None:
+            raise SystemExit("Erreur : il faut -n et -d.")
+        afficher_dechiffrement_rsa(rsa.lire_nombres(texte), args.d, args.n)
+    elif args.action == "casser":
+        _cle_n_e(args)
+        cles = rsa.casser(args.n, args.e)
+        print(f"Diviseurs essayés à partir de 2 : premier diviseur de n trouvé = {cles['p']}\n")
+        afficher_cles(cles)
+        if texte:
+            print()
+            afficher_dechiffrement_rsa(rsa.lire_nombres(texte), cles["d"], cles["n"])
+    return 0
+
+
+def executer_sha256(args):
+    v = args.valeurs
+    if args.action == "texte":
+        texte = " ".join(v)
+        print(f"SHA-256({texte!r}) = {empreintes.sha256_texte(texte)}")
+    elif args.action == "fichier":
+        if not v:
+            raise SystemExit("Erreur : donnez au moins un fichier.")
+        for chemin in v:
+            print(f"{empreintes.sha256_fichier(chemin)}  {chemin}")
+    elif args.action == "comparer":
+        if len(v) != 2:
+            raise SystemExit("Erreur : donnez exactement deux fichiers.")
+        identiques, h1, h2 = empreintes.comparer_fichiers(v[0], v[1])
+        print(f"{h1}  {v[0]}\n{h2}  {v[1]}")
+        print("\nRésultat : fichiers IDENTIQUES" if identiques
+              else "\nRésultat : fichiers DIFFÉRENTS (au moins un a été modifié)")
+        return 0 if identiques else 2
+    elif args.action == "motdepasse":
+        if len(v) != 1:
+            raise SystemExit("Erreur : donnez l'empreinte (ou un fichier qui la contient).")
+        empreinte = v[0]
+        try:
+            with open(empreinte, encoding="utf-8") as f:
+                empreinte = f.read()
+        except OSError:
+            pass
+        mot, essais = empreintes.retrouver_mot_de_passe(empreinte, args.longueur)
+        if mot is None:
+            print(f"Aucun mot de {args.longueur} lettres trouvé ({essais} essais).")
+            return 1
+        print(f"Mot de passe trouvé : {mot}   après {essais} essais   (flag : BSD{{{mot}}})")
+    return 0
+
+
 # --------------------------------------------------------------------------- #
 # Menu interactif
 # --------------------------------------------------------------------------- #
 
 MENU = """
-=============== CryptoBox · brique 1 ===============
+=============== CryptoBox · briques 1 à 3 ==========
  1. César : chiffrer
  2. César : déchiffrer
  3. César : force brute (25 clés)
@@ -217,6 +335,14 @@ MENU = """
 11. Vigenère : déchiffrer
 12. Vigenère : casser (longueur de clé connue)
 13. Vigenère : casser (longueur inconnue, essai de 2 à 10)
+14. RSA : fabriquer les clés (p, q, e)
+15. RSA : chiffrer un mot
+16. RSA : déchiffrer (clé privée n, d)
+17. RSA : casser (clé publique n, e seulement)
+18. SHA-256 : empreinte d'un texte
+19. SHA-256 : empreinte d'un fichier
+20. SHA-256 : comparer deux fichiers
+21. SHA-256 : retrouver un mot de passe de 4 lettres
  0. Quitter
 =====================================================
 (pour les choix 12 et 13, donnez le chemin d'un fichier texte)"""
@@ -294,9 +420,40 @@ def menu():
                     afficher_casse_vigenere(t, _demander_entier("Longueur de la clé"))
                 else:
                     afficher_longueurs(t, 2, 10)
+            elif choix == "14":
+                print()
+                afficher_cles(rsa.fabriquer_cles(_demander_entier("p"), _demander_entier("q"),
+                                                 _demander_entier("e")))
+            elif choix == "15":
+                mot, n, e = _demander("Mot"), _demander_entier("n"), _demander_entier("e")
+                print("\nRésultat :", " ".join(map(str, rsa.chiffrer_mot(mot, e, n))))
+            elif choix == "16":
+                n, d = _demander_entier("n"), _demander_entier("d")
+                nombres = rsa.lire_nombres(_lire_texte_ou_fichier())
+                print()
+                afficher_dechiffrement_rsa(nombres, d, n)
+            elif choix == "17":
+                n, e = _demander_entier("n"), _demander_entier("e")
+                nombres = rsa.lire_nombres(_lire_texte_ou_fichier())
+                cles = rsa.casser(n, e)
+                print()
+                afficher_cles(cles)
+                print()
+                afficher_dechiffrement_rsa(nombres, cles["d"], n)
+            elif choix == "18":
+                print("\nSHA-256 :", empreintes.sha256_texte(input("Texte : ")))
+            elif choix == "19":
+                print("\nSHA-256 :", empreintes.sha256_fichier(_demander("Chemin du fichier")))
+            elif choix == "20":
+                ok, h1, h2 = empreintes.comparer_fichiers(_demander("Fichier 1"),
+                                                          _demander("Fichier 2"))
+                print(f"\n{h1}\n{h2}\n" + ("IDENTIQUES" if ok else "DIFFÉRENTS (modifié)"))
+            elif choix == "21":
+                mot, essais = empreintes.retrouver_mot_de_passe(_demander("Empreinte SHA-256"))
+                print(f"\nMot de passe : {mot}   ({essais} essais)")
             else:
                 print("Choix invalide.")
-        except ValueError as e:
+        except (ValueError, OSError) as e:
             print(f"\nErreur : {e}")
         except (EOFError, KeyboardInterrupt):
             print()
